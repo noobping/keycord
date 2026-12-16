@@ -1,6 +1,6 @@
 project(
   'keycord',
-  version: '0.9.14',
+  version: '0.9.15',
   meson_version: '>=1.1.0',
 )
 
