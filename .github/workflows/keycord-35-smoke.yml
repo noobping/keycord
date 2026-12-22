@@ -1,0 +1,76 @@
+name: Keycord PR 35 isolated smoke tests
+on:
+  push:
+    branches: ['ci/keycord-35-smoke-49902986580']
+    paths: ['.github/workflows/keycord-35-smoke.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  smoke:
+    name: Ubuntu ${{ matrix.distro }} on ${{ matrix.target.arch }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ['22.04', '24.04']
+        target:
+          - os: ubuntu-26.04
+            arch: x86_64
+            artifact: '17048995677'
+            digest: b22170754a65e3368884af1edd4c85dfa09f14ca139a553daad1bf1dbd501144
+          - os: ubuntu-26.04-arm
+            arch: aarch64
+            artifact: '17049615008'
+            digest: 6d5ece2ccc2b077006c56bba2a69d6973fc6cdcdbf572b299cf6d158013472b1
+    runs-on: ${{ matrix.target.os }}
+    env:
+      distro: ${{ matrix.distro }}
+      arch: ${{ matrix.target.arch }}
+      image: keycord-v0.9.15-test.15a4eed-${{ matrix.target.arch }}.AppImage
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: b23ceffe18832f62c75cd6ca76ac9e2478799e71
+          persist-credentials: false
+      - name: Fetch and verify AppImage from run 49902986580
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ matrix.target.artifact }}
+          DIGEST: ${{ matrix.target.digest }}
+        run: |
+          test "$(uname -m)" = "$arch"
+          test "$(git hash-object build-aux/appimage/smoke-test.sh)" = b36c67a33d7ad8b2f9e9987f5e13b27e7d82156f
+          zip="$RUNNER_TEMP/keycord.zip"
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" -o "$zip"
+          echo "$DIGEST  $zip" | sha256sum -c -
+          unzip -p "$zip" "$image" > "$image"
+          chmod +x "$image"
+          file "$image"
+      - name: Build Ubuntu container from Canonical on ECR Public
+        shell: bash
+        run: |
+          docker version
+          docker build -t "keycord-smoke:$distro" - <<EOF
+          FROM public.ecr.aws/ubuntu/ubuntu:$distro
+          RUN apt-get update && apt-get install -y --no-install-recommends \
+            xvfb xauth x11-utils dbus-daemon fonts-dejavu-core \
+            && rm -rf /var/lib/apt/lists/*
+          EOF
+      - name: Check Ubuntu version and architecture, then run original smoke test
+        shell: bash
+        run: |
+          docker run --rm --network none "keycord-smoke:$distro" bash -ec '
+            . /etc/os-release
+            echo "$PRETTY_NAME $(uname -m)"
+            test "$ID" = ubuntu
+            test "$VERSION_ID" = "$1"
+            test "$(uname -m)" = "$2"
+          ' bash "$distro" "$arch"
+          docker run --rm --network none -v "$PWD:/project:ro" "keycord-smoke:$distro" \
+            timeout 180s xvfb-run -a dbus-run-session -- bash /project/build-aux/appimage/smoke-test.sh \
+            "/project/$image"
