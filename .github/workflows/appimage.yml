@@ -86,7 +86,7 @@ jobs:
         run: |
           for distro in 22.04 24.04; do
             docker build -t "keycord-smoke:$distro" - <<EOF
-          FROM ubuntu:$distro
+          FROM public.ecr.aws/ubuntu/ubuntu:$distro
           RUN apt-get update && apt-get install -y --no-install-recommends \
             xvfb xauth x11-utils dbus-daemon fonts-dejavu-core \
             && rm -rf /var/lib/apt/lists/*
